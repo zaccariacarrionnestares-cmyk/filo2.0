@@ -90,7 +90,9 @@ function start(){
 function connectServer(){
   let problem='';
   conns={};
-  peer=new Peer(PRE+data.id);
+  const ice=[{urls:'stun:stun.l.google.com:19302'}];
+  if(typeof TURN!=='undefined')ice.push(TURN);
+  peer=new Peer(PRE+data.id,{config:{iceServers:ice}});
   peer.on('open',()=>{problem='';$('status').textContent='Collegato';connectAll()});
   peer.on('connection',wire);
   peer.on('call',incoming);
@@ -105,7 +107,7 @@ const steps={};
 function log(id,s){
   const l=steps[id]=steps[id]||[];
   if(l[l.length-1]!==s)l.push(s);
-  $('diag').textContent='Versione prova 1\n'+Object.entries(steps).map(([k,v])=>k+': '+v.slice(-8).join(' > ')).join('\n');
+  $('diag').textContent='Versione prova 2'+(typeof TURN==='undefined'?', ponte mancante':', ponte configurato')+'\n'+Object.entries(steps).map(([k,v])=>k+': '+v.slice(-8).join(' > ')).join('\n');
 }
 window.onerror=m=>log('errore',String(m));
 function connectAll(){
