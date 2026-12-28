@@ -49,6 +49,7 @@ video{width:100%;max-height:60vh;border-radius:18px;background:#000}
   <p>Il tuo codice, da dare solo a chi conosci:<br><span id="code"></span></p>
   <div class="row"><input id="friendCode" placeholder="Codice dell’amico" autocapitalize="characters"><button id="add">Aggiungi</button></div>
   <div id="list"></div>
+  <pre id="diag" style="white-space:pre-wrap;font-size:12px"></pre>
 </section>
 
 <section class="view" id="chat">
@@ -83,14 +84,30 @@ function start(){
   }
   $('hello').textContent='Ciao, '+data.name;$('code').textContent=data.id;
   show('home');render();
+  connectServer();
+  setInterval(()=>{if(peer.destroyed)connectServer();else if(peer.disconnected)peer.reconnect();else connectAll()},8000);
+}
+function connectServer(){
+  let problem='';
+  conns={};
   peer=new Peer(PRE+data.id);
-  peer.on('open',()=>{$('status').textContent='Collegato';connectAll()});
+  peer.on('open',()=>{problem='';$('status').textContent='Collegato';connectAll()});
   peer.on('connection',wire);
   peer.on('call',incoming);
-  peer.on('disconnected',()=>{$('status').textContent='Non collegato, riprovo…'});
-  peer.on('error',e=>{if(e.type!=='peer-unavailable')$('status').textContent='Problema di connessione: '+e.type});
-  setInterval(()=>{if(peer.disconnected)peer.reconnect();else connectAll()},8000);
+  peer.on('disconnected',()=>{$('status').textContent=problem||'Non collegato, riprovo…'});
+  peer.on('error',e=>{
+    if(e.type==='peer-unavailable'){log('server',e.message);return}
+    problem=e.type==='unavailable-id'?'Filo risulta già aperto altrove: chiudi le altre schede e aspetta un minuto':'Problema di connessione: '+e.type;
+    $('status').textContent=problem;
+  });
 }
+const steps={};
+function log(id,s){
+  const l=steps[id]=steps[id]||[];
+  if(l[l.length-1]!==s)l.push(s);
+  $('diag').textContent='Versione prova 1\n'+Object.entries(steps).map(([k,v])=>k+': '+v.slice(-8).join(' > ')).join('\n');
+}
+window.onerror=m=>log('errore',String(m));
 function connectAll(){
   if(!peer.open)return;
   for(const id in data.friends)if(!online(id))wire(peer.connect(PRE+id,{reliable:true}));
@@ -98,6 +115,11 @@ function connectAll(){
 function wire(c){
   const id=c.peer.replace(PRE,'');
   const hello=()=>c.send({t:'hello',name:data.name,sub:data.sub});
+  log(id,'provo');
+  c.on('iceStateChanged',s=>log(id,s));
+  c.on('error',e=>log(id,'errore '+e.type));
+  c.on('open',()=>log(id,'aperto'));
+  c.on('data',d=>log(id,'ricevuto '+d.t));
   c.on('open',()=>{if(data.friends[id]){conns[id]=c;hello()}});
   c.on('close',()=>{if(conns[id]===c){delete conns[id];render()}});
   c.on('data',d=>{
@@ -242,7 +264,7 @@ async function inbox(){
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden||!peer)return;
   inbox();if(!call&&!dialing){for(const id in conns){conns[id].close();delete conns[id]}}
-  if(peer.disconnected)peer.reconnect();else connectAll();
+  if(peer.destroyed)connectServer();else if(peer.disconnected)peer.reconnect();else connectAll();
 });
 if(reg)navigator.serviceWorker.addEventListener('message',inbox);
 if(data.name){start();inbox()}
